@@ -1,8 +1,8 @@
 # sensitive props that i'd keep out of yml file
 # USE WITH CAUTION
 WW_DB_PROD=false
-# dashbaord settings
-WW_DASH_SALT_KEY=
+# status api bearer token
+WW_API_TOKEN=
 # weatherwatch db configs
 WW_DB_USERNAME=
 WW_DB_PASSWORD=

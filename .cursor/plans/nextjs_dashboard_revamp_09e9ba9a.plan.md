@@ -3,23 +3,23 @@ name: Next.js dashboard revamp
 overview: Station-side work in WeatherWatch for the move to the WeatherDash Next.js dashboard. Push images and timelapse videos to the NAS during post-processing, add a read-only status API on the Pi and document its contract, then remove the Python Dash dashboard once WeatherDash is live. The dashboard itself is planned in the WeatherDash repo.
 todos:
   - id: nas-push
-    content: Extract NasTarget from BackupSvc and add MediaLayout (pix/YYYY/MM, vid/YYYY from the file name); push the image and current.jpg in CameraSvc and the video in TimelapseSvc after post-processing; make the nightly catch-up rsync into the same folders; add tests
+    content: Extract NasTarget from BackupSvc and add MediaLayout (pix/YYYY and vid/YYYY from the file name); push the image in CameraSvc and the video in TimelapseSvc after post-processing, creating the year folder when it is missing; make the nightly catch-up rsync into the same folders; add tests
     status: pending
   - id: nas-reorg
-    content: Add a one-time, re-runnable script with a dry-run mode that moves the existing flat NAS pix and vid files into the year and month folders
+    content: Add a one-time, re-runnable script with a dry-run mode that moves loose NAS pix and vid files into the existing year folders (December 2026 is the expected move)
     status: pending
   - id: status-api
-    content: Add a stdlib read-only StatusApi (health, system, jobs, spool, storage, sensors) started from sensor.py; add ApiConfig to replace DashConfig; add tests
-    status: pending
+    content: Add a stdlib read-only StatusApi (health, system, jobs, spool, storage, sensors) as weatherapi.service from status.py; add ApiConfig to replace DashConfig; add tests
+    status: completed
   - id: api-doc
     content: Write docs/API.md covering the status API JSON contract, the NAS pix and vid layout, and the sensor list, as the contract WeatherDash builds against
-    status: pending
+    status: completed
   - id: ro-db-user
     content: Document the weather_ro SELECT-only DB user in docs/SETUP.md, coordinating with home_server, which owns the MariaDB container
     status: pending
   - id: cutover
     content: After WeatherDash passes the parity check, disable weatherdash.service, remove the Dash code, deps, tests, assets and service file, and update the README and SETUP docs
-    status: pending
+    status: completed
 isProject: false
 ---
 
@@ -32,9 +32,8 @@ This plan covers only what WeatherWatch has to provide. The collector (`sensor.p
 ```mermaid
 flowchart LR
   subgraph pi [tec-weather Pi: WeatherWatch]
-    sensorPy["sensor.py"]
-    statusApi["StatusApi :8001"]
-    sensorPy --> statusApi
+    sensorPy["weatherwatch.service"]
+    statusApi["weatherapi.service :8001"]
   end
   subgraph desk [tec-desktop: WeatherDash]
     nextApp["Next.js container"]
@@ -54,38 +53,35 @@ These four interfaces are the whole coupling between the repos. Any change to on
 
 - **DB schema:** pyway in [sql/schema/](sql/schema/) stays the only owner of the schema. WeatherDash introspects it with `drizzle-kit pull` and never migrates.
 - **Status API:** the JSON shapes documented in `docs/API.md`.
-- **NAS layout:** the root is the existing `backup.folder` config property (`WW_BACKUP_FOLDER`, `/mnt/backup/weather` on the station). With about 288 pictures a day, pictures are split by year and month, and videos by year:
+- **NAS layout:** the root is the existing `backup.folder` config property (`WW_BACKUP_FOLDER`, `/mnt/backup/weather` on the station). Pictures and videos both stay in one folder per year, matching the 2024, 2025 and 2026 folders already on the share:
 
 ```
 <backup.folder>/
   pix/
-    current.jpg                       latest picture, overwritten on every capture
     YYYY/
-      MM/
-        YYYY-MM-DD-HH-MM-SS.jpg
+      YYYY-MM-DD-HH-MM-SS.jpg
   vid/
     YYYY/
       YYYY-MM-DD.mp4
 ```
 
-  The folders are worked out from the file name, never from the file's modified time, so a late catch-up copy still lands in the right folder. Local storage on the Pi (`/var/lib/weatherwatch/pix` and `vid`) stays flat, because `Timelapse` finds a day's pictures with a glob and the purge works on a flat folder.
+  The newest picture is the last file name in the current year's `pix` folder. `current.jpg` is not written. The copy creates `pix/YYYY` or `vid/YYYY` when that year folder is not already there.
+
+  The year comes from the `YYYY-MM-DD` prefix of the file name, never from the file's modified time, so a late catch-up copy still lands in the right folder. A month or a day is a prefix filter on that year listing (`2026-12`, `2026-12-09`). A finished year can be cached for good. The current year is listed again as new files arrive; by December that listing is about 105,000 names. Local storage on the Pi (`/var/lib/weatherwatch/pix` and `vid`) stays flat. A file is removed from there only after its own copy onto the share succeeds, so a NAS outage leaves it in place for a later try. The timelapse encodes from a temp folder filled with those leftovers plus that day's files pulled from `pix/YYYY`.
 - **Sensor list:** served by `/api/sensors`, built from `sdr.sensors` in [config/weatherwatch.yml](config/weatherwatch.yml).
 
 ## Phase 1: Push to the NAS during post-processing
 
 - Move `_dest_ready`, `_probe_writable` and `_alert_dest` out of [weatherwatch/svc/BackupSvc.py](weatherwatch/svc/BackupSvc.py) into a reusable `util/NasTarget.py`, keeping the existing behaviour: the NFS check via mountinfo, the killable touch-and-unlink probe, and one alert per failure streak.
 - New pure functions in `util/MediaLayout.py`, used by every writer:
-  - `picture_dir(name) -> pix/YYYY/MM`
+  - `picture_dir(name) -> pix/YYYY`
   - `video_dir(name) -> vid/YYYY`
   - Both parse the `YYYY-MM-DD` prefix of the file name and reject names that don't match.
-- `NasTarget.push(file: Path, rel_dir: str) -> bool` creates the destination folder if needed (in the killable subprocess, like the probe) and runs `Rsync` on the single file with a short timeout of about 60 seconds.
-- [weatherwatch/svc/CameraSvc.py](weatherwatch/svc/CameraSvc.py): after EXIF tagging and the copy to `current.jpg`, push the timestamped image to `picture_dir(name)` and `current.jpg` to `pix/`.
-- [weatherwatch/svc/TimelapseSvc.py](weatherwatch/svc/TimelapseSvc.py): after the subprocess exits cleanly and the expected `YYYY-MM-DD.mp4` exists, push it to `video_dir(name)`. Keep the push out of [weatherwatch/timelapse.py](weatherwatch/timelapse.py), which runs as a subprocess to contain a memory leak.
-- A failed push is logged and alerted but never raises.
-- **The nightly catch-up must follow the same layout.** Today `BackupSvc.backup_stills()` and `backup_vids()` rsync the flat local folders, which would recreate a flat `pix/` on the NAS. Change them so they:
-  - Group the local files by destination folder (one group per month for pictures, one per year for videos).
-  - Run one `rsync -a --files-from=-` per group into that folder. rsync skips files that are already there, so files the post-processing push already copied cost almost nothing.
-  - Purge only after every group succeeds. `BackupSvc` stays the only place that purges.
+- `NasTarget.send(files, relative) -> bool` creates the destination folder if needed (in the killable subprocess, like the probe) and runs `Rsync` on that file or year group. A single file times out after about 120 seconds. Nothing in this path stats the NFS mount.
+- [weatherwatch/svc/CameraSvc.py](weatherwatch/svc/CameraSvc.py): after EXIF tagging, copy the timestamped image to `picture_dir(name)`, creating `pix/YYYY` when that folder is missing. Delete the timestamped file only when its copy returns success. A copy that cannot reach the share is logged and does not raise, and the file stays.
+- [weatherwatch/svc/TimelapseSvc.py](weatherwatch/svc/TimelapseSvc.py): assemble the day's pictures in a temp folder from local leftovers and a pull of `pix/YYYY/<date>*`. Encode from that temp folder. After the subprocess exits cleanly, copy any pictures still in the local folder and the `YYYY-MM-DD.mp4` to `video_dir(name)`, and delete each local file only after its own copy succeeds. Keep the NAS calls out of [weatherwatch/timelapse.py](weatherwatch/timelapse.py), which runs as a subprocess to contain a memory leak.
+- A failed push is logged and alerted but never raises, and it never deletes the local file.
+- **The nightly catch-up must follow the same layout.** It only sees files the capture-time copy left behind. Group those by destination folder, one group per year, and create that year folder when it is missing. Run one `rsync -a --files-from=-` per group into that folder. Delete a group only after that rsync succeeds. Do not delete by age.
 - Tests:
   - Add `tests/util/test_NasTargetTest.py` and `tests/util/test_MediaLayoutTest.py`, including dates at month and year boundaries and malformed names.
   - Update [tests/svc/test_BackupSvcTest.py](tests/svc/test_BackupSvcTest.py) for the grouped catch-up and for skipping the purge after a partial failure.
@@ -93,7 +89,7 @@ These four interfaces are the whole coupling between the repos. Any change to on
 
 ## Phase 1b: Reorganize existing NAS media
 
-- New `scripts/media-reorg.sh` (or `setup.py mediaReorg`), run once on a host that mounts the share read-write. It moves the existing flat `pix/*.jpg` and `vid/*.mp4` on the NAS into the year and month folders.
+- New `scripts/media-reorg.sh` (or `setup.py mediaReorg`), run once on a host that mounts the share read-write. It moves loose `pix/*.jpg` and `vid/*.mp4` into the year folder from the file name. The 2024, 2025 and 2026 folders stay as they are, so December 2026 is the expected move.
   - Moving within one NFS export is a rename, so it is fast and uses no extra space.
   - It has a `--dry-run` mode, follows the same usage and argument checks as the other scripts, and is safe to run twice.
   - It leaves `current.jpg` and any file it can't parse where they are, and reports them.
@@ -101,7 +97,7 @@ These four interfaces are the whole coupling between the repos. Any change to on
 
 ## Phase 2: Status API
 
-- New `weatherwatch/api/StatusApi.py`: a stdlib `ThreadingHTTPServer` in a daemon thread, started from [weatherwatch/sensor.py](weatherwatch/sensor.py). It adds no dependencies, accepts GET only, returns JSON, and checks a bearer token (`WW_API_TOKEN`).
+- New `weatherwatch/api/StatusApi.py`: a stdlib `ThreadingHTTPServer`, run as its own process by [systemd/weatherapi.service](systemd/weatherapi.service) from [weatherwatch/status.py](weatherwatch/status.py). It does not start the collector. It adds no dependencies, accepts GET only, returns JSON, and checks a bearer token (`WW_API_TOKEN`).
 - Endpoints:
   - `/api/health`: process up, plus DB online or offline from `DataStore.is_offline()`
   - `/api/system`: `PIMetricsSvc.get_metrics()` plus `get_uptime()`

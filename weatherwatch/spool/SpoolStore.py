@@ -210,6 +210,51 @@ class SpoolStore:
         with self._lock(table):
             path.unlink(missing_ok=True)
 
+    def pending_summary(self) -> dict:
+        """
+        pending segments and the age of the oldest
+        :param self: this
+        :return: pending count and oldest age in seconds
+        """
+        oldest = None
+        pending = 0
+        for table in self.tables():
+            names = self._pending_names(table)
+            pending += len(names)
+            for name in names:
+                if oldest is None or name < oldest:
+                    oldest = name
+        return {"pending": pending, "oldest_age_seconds": self._segment_age_seconds(oldest)}
+
+    def _pending_names(self, table: str) -> list[str]:
+        """
+        hourly segment names still on disk, including a file left draining
+        :param self: this
+        :param table: the table directory name
+        :return: file names without the draining suffix
+        """
+        directory = self._folder / table
+        names = [path.name for path in self.segments(table)]
+        if directory.is_dir():
+            for path in directory.glob("*.jsonl.draining"):
+                segment = path.name[: -len(".draining")]
+                if _SEGMENT_RE.match(segment):
+                    names.append(segment)
+        return names
+
+    @staticmethod
+    def _segment_age_seconds(name: str | None) -> int | None:
+        """
+        whole seconds since the UTC hour a segment name was opened
+        :param name: a segment file name, or None
+        :return: the age, or None when there is no segment
+        """
+        if name is None:
+            return None
+        started = datetime.strptime(name[:11], "%Y%m%dT%H").replace(tzinfo=timezone.utc)
+        elapsed = int((datetime.now(timezone.utc) - started).total_seconds())
+        return max(elapsed, 0)
+
     def reset_alerts_if_empty(self):
         """
         clear eviction and age latches once nothing remains to drain
@@ -286,9 +331,7 @@ class SpoolStore:
             victim = self._oldest_evictable(segment_name)
             if victim is None:
                 self.logger.error("spool cannot free disk; no evictable segment")
-                raise SpoolCapacityError(
-                    f"cannot preserve {self._min_free_pct}% free space without deleting an active segment"
-                )
+                raise SpoolCapacityError(f"cannot preserve {self._min_free_pct}% free space without deleting an active segment")
             victim_table = victim.parent.name
             with self._lock(victim_table):
                 if not victim.is_file() or not _SEGMENT_RE.match(victim.name):

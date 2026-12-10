@@ -152,3 +152,17 @@ class SpoolStoreTest(unittest.TestCase):
             (alpha / "20200101T00.jsonl").write_text("old\n", encoding="utf-8")
             self.store.append("alpha", "c")
         self.assertEqual(2, emailer.return_value.send_alert.call_count)
+
+    def test_pending_summary_counts_segments_and_draining(self):
+        alpha = self.store._folder / "alpha"
+        alpha.mkdir()
+        (alpha / "20200101T00.jsonl").write_text("old\n", encoding="utf-8")
+        (alpha / "20200101T01.jsonl.draining").write_text("drain\n", encoding="utf-8")
+        (alpha / "ignored.txt").write_text("nope\n", encoding="utf-8")
+        summary = self.store.pending_summary()
+        self.assertEqual(2, summary["pending"])
+        self.assertGreater(summary["oldest_age_seconds"], 0)
+
+    def test_pending_summary_empty(self):
+        summary = self.store.pending_summary()
+        self.assertEqual({"pending": 0, "oldest_age_seconds": None}, summary)

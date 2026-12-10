@@ -2,10 +2,10 @@ import logging.config
 import os
 from typing import Dict, List
 
+from conf.ApiConfig import ApiConfig
 from conf.AQIConfig import AQIConfig
 from conf.BackupConfig import BackupConfig
 from conf.CameraConfig import CameraConfig
-from conf.DashConfig import DashConfig
 from conf.DatabaseConfig import DatabaseConfig
 from conf.EmailConfig import EmailConfig
 from conf.GPSConfig import GPSConfig
@@ -50,7 +50,7 @@ class AppConfig:
     BACKUP_KEY = "backup"
     SCHEDULER_KEY = "scheduler"
     SPOOL_KEY = "spool"
-    DASHBOARD_KEY = "dashboard"
+    API_KEY = "api"
     TIMELAPSE_KEY = "timelapse"
     WU_KEY = "weather_undergound"
 
@@ -90,8 +90,8 @@ class AppConfig:
         self._camera = CameraConfig(self._conf[AppConfig.CAMERA_KEY])
         self.logger.info(AppConfig.CONF_INIT_MSG, AppConfig.CAMERA_KEY)
 
-        self._dashboard = DashConfig(self._conf[AppConfig.DASHBOARD_KEY])
-        self.logger.info(AppConfig.CONF_INIT_MSG, AppConfig.DASHBOARD_KEY)
+        self._api = ApiConfig(self._conf[AppConfig.API_KEY])
+        self.logger.info(AppConfig.CONF_INIT_MSG, AppConfig.API_KEY)
 
         self._database = DatabaseConfig(self._conf[AppConfig.DATABASE_KEY])
         self.logger.info(AppConfig.CONF_INIT_MSG, AppConfig.DATABASE_KEY)
@@ -203,13 +203,13 @@ class AppConfig:
         return self._camera
 
     @property
-    def dashboard(self) -> DashConfig:
+    def api(self) -> ApiConfig:
         """
-        dashboard property getter
+        api property getter
         :param self: this
-        :return: the dashboard
+        :return: the status API config
         """
-        return self._dashboard
+        return self._api
 
     @property
     def database(self) -> DatabaseConfig:

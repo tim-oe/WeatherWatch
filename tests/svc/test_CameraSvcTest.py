@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 import piexif
 import pprint
 
@@ -36,7 +37,8 @@ class SensorSvcTest(unittest.TestCase):
         for f in self.cc.folder.iterdir():
             f.unlink()
 
-        self.svc.process()
+        with patch("svc.CameraSvc.MediaCopy.publish_still"):
+            self.svc.process()
         
         found: bool = False
         image_path: str
@@ -84,7 +86,4 @@ class SensorSvcTest(unittest.TestCase):
 
         self.assertEqual(Ordinal.NORTH.value, exif_dict['GPS'][piexif.GPSIFD.GPSLatitudeRef].decode())
         self.assertEqual(Ordinal.WEST.value, exif_dict['GPS'][piexif.GPSIFD.GPSLongitudeRef].decode())
-
-        my_file = Path(self.cc.current_file)
-        self.assertTrue(my_file.is_file())
         

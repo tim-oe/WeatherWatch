@@ -119,6 +119,15 @@ class SchedulerSvcTest(unittest.TestCase):
     def test_db_flush_job_is_registered(self):
         self.assertIsNotNone(self.svc._scheduler.get_job(SchedulerSvc.DB_FLUSH_JOB))
 
+    def test_jobs_lists_id_name_and_next_run(self):
+        listed = self.svc.jobs()
+        ids = [item["id"] for item in listed]
+        self.assertEqual(ids, sorted(ids))
+        self.assertIn(SchedulerSvc.DB_FLUSH_JOB, ids)
+        for item in listed:
+            self.assertEqual(item["id"], item["name"])
+            self.assertIn("next_run_time", item)
+
     # ------------------------------------------------------------------
     # init_aqi
     # ------------------------------------------------------------------

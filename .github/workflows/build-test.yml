@@ -170,12 +170,13 @@ jobs:
             echo "✓ $2"
           }
           require "WeatherWatch/weatherwatch/sensor.py" "sensor.py found"
-          require "WeatherWatch/weatherwatch/dashboard.py" "dashboard.py found"
+          require "WeatherWatch/weatherwatch/api/StatusApi.py" "StatusApi.py found"
+          require "WeatherWatch/weatherwatch/status.py" "status.py found"
           require "WeatherWatch/pyproject.toml" "pyproject.toml found"
           require "WeatherWatch/poetry.lock" "poetry.lock found"
           require "WeatherWatch/config/weatherwatch.yml" "weatherwatch.yml found"
           require "WeatherWatch/systemd/weatherwatch.service" "weatherwatch.service found"
-          require "WeatherWatch/systemd/weatherdash.service" "weatherdash.service found"
+          require "WeatherWatch/systemd/weatherapi.service" "weatherapi.service found"
           require "WeatherWatch/sql/schema/V1_0_0__initial.sql" "schema migration found"
 
       - name: Check archive size

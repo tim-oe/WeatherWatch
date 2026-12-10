@@ -19,8 +19,6 @@ RUNTIME_DIRS = (
     "systemd",
     "sql",
     "scripts",
-    "static",
-    "assets",
 )
 RUNTIME_FILES = (
     "pyproject.toml",

@@ -8,4 +8,7 @@
 - processing intervals 
     - its recommended not going below 5 minutes
 - no default database creds only from env vars
-    - see [setup](/docs/SETUP.md)        
+    - see [setup](/docs/SETUP.md)
+- status API (`api` in weatherwatch.yml)
+    - `WW_API_HOST` (default `0.0.0.0`), `WW_API_PORT` (default `8001`), `WW_API_TOKEN`
+    - contract: [API](/docs/API.md)        

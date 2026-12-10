@@ -1,7 +1,9 @@
 import io
+from datetime import datetime
 
 from apscheduler.jobstores.memory import MemoryJobStore
 from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.schedulers.base import SchedulerNotRunningError
 from conf.AppConfig import AppConfig
 from conf.SchedulerConfig import SchedulerConfig
 from py_singleton import singleton
@@ -271,7 +273,33 @@ class SchedulerSvc:
         override
         :param self: this
         """
-        self._scheduler.shutdown()
+        try:
+            self._scheduler.shutdown()
+        except SchedulerNotRunningError:
+            pass
+
+    def jobs(self) -> list[dict]:
+        """
+        scheduled jobs and their next run times
+        :param self: this
+        :return: one entry per job, sorted by id
+        """
+        summaries = []
+        now = datetime.now(self._scheduler.timezone)
+        for job in self._scheduler.get_jobs():
+            # the collector stores the live time; this process reports the trigger's next fire
+            next_run = getattr(job, "next_run_time", None)
+            if next_run is None:
+                next_run = job.trigger.get_next_fire_time(None, now)
+            summaries.append(
+                {
+                    "id": job.id,
+                    "name": job.name,
+                    "next_run_time": next_run.isoformat() if next_run is not None else None,
+                }
+            )
+        summaries.sort(key=lambda item: item["id"])
+        return summaries
 
     def start(self):
         """

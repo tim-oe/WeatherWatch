@@ -1,6 +1,6 @@
 import json
-import shutil
 import time
+from pathlib import Path
 
 import piexif
 from camera.Camera import Camera
@@ -17,6 +17,7 @@ from repository.OutdoorSensorRepository import OutdoorSensorRepository
 from sensor.light.Tsl2591SensorReader import Tsl2591SensorReader
 from util.Converter import Converter
 from util.Logger import logger
+from util.MediaCopy import MediaCopy
 
 __all__ = ["CameraSvc"]
 
@@ -30,7 +31,7 @@ class CameraSvc:
     1) get lux for low light optimization
     2) take pic
     3) add exif data
-    4) copy to current
+    4) copy the still onto the NAS year folder; remove it only after that copy
     """
 
     # buried in a subcomment how to add addtional accuracy to exif gps data
@@ -68,8 +69,7 @@ class CameraSvc:
             img_file: str = self.camera.process(lux)
 
             self.add_custom_exif(img_file, data, lux)
-
-            shutil.copy(img_file, self._camera_config.current_file)
+            MediaCopy().publish_still(Path(img_file))
 
             self.logger.info("camera processing complete  duration %s", Converter.duration_seconds(start_monotonic))
 

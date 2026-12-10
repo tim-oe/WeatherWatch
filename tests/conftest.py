@@ -1,7 +1,16 @@
 import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import MagicMock
+
+# Picamera2 is not installable off the Pi. Stub it before any test imports the camera.
+try:
+    import picamera2  # noqa: F401
+except ImportError:
+    sys.modules["picamera2"] = MagicMock()
+    sys.modules["picamera2.allocators"] = MagicMock()
 
 import pymysql
 import pytest
@@ -46,7 +55,7 @@ _SPOOL_DIR = tempfile.mkdtemp(prefix="ww-spool-")
 def mariadb_container():
     """Session-scoped MariaDB testcontainer for the whole pytest run.
 
-    Every test that talks to MariaDB (repository, dashboard sample load,
+    Every test that talks to MariaDB (repository, sample load,
     CameraSvc, WuSvc, backups, integration) must hit this container, not
     the host weather database. Docker is required for pytest.
     """
@@ -121,8 +130,9 @@ def _reset_runtime_singletons():
     from svc.BackupSvc import BackupSvc
     from svc.DBFlushSvc import DBFlushSvc
     from svc.SchedulerSvc import SchedulerSvc
+    from util.NasTarget import NasTarget
 
-    for cls in (SpoolStore, DBFlushSvc, SchedulerSvc, BackupSvc):
+    for cls in (SpoolStore, DBFlushSvc, SchedulerSvc, BackupSvc, NasTarget):
         cls.inst = None
         cls.inited = False
 

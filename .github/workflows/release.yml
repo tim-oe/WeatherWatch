@@ -65,9 +65,8 @@ jobs:
             sudo poetry install --only main
 
             sudo cp systemd/weatherwatch.service /etc/systemd/system/
-            sudo cp systemd/weatherdash.service /etc/systemd/system/
-            sudo systemctl daemon-reload
-            sudo systemctl enable --now weatherwatch weatherdash
+            sudo ./scripts/install-weatherapi.sh
+            sudo systemctl enable --now weatherwatch
             ```
 
             ### What's Included

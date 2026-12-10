@@ -44,7 +44,7 @@ this was spurred by my original [weather station](https://github.com/tim-oe/SkyW
     - [poetry-up-plugin](https://github.com/MousaZeidBaker/poetry-plugin-up)
 - [pyway](https://github.com/sergiosbx/pyway) for schema managment
 - [sqlalchemy](https://docs.sqlalchemy.org/en/20/) for orm persistence
-- [waitress](https://docs.pylonsproject.org/projects/waitress/en/latest/) for WSGI server
+- read-only status API for the [WeatherDash](https://github.com/tim-oe/WeatherDash) dashboard
 - configuration overrides external to source code
 - extensible sensor configuration
 
@@ -52,14 +52,12 @@ this was spurred by my original [weather station](https://github.com/tim-oe/SkyW
 - [BOM](/docs/BOM.md)
 - [setup](/docs/SETUP.md)
 - [config](/docs/CONFIG.md)
+- [API](/docs/API.md)
 
 ## TODOs
 - [lightning sensor](https://www.seeedstudio.com/Grove-Lightning-Sensor-AS3935-p-5603.html)
 - DB sensor configuration
-    - data extension points    
-- UI
-    - [i18n](https://github.com/marcanuy/python-i18n-skel)
-    - sdr sensor config
+    - data extension points
 - profiling
     - [cprofile](https://docs.python.org/3/library/profile.html#module-cProfile)
     - [guide](https://www.turing.com/kb/python-code-with-cprofile)

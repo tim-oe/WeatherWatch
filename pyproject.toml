@@ -23,20 +23,13 @@ adafruit-circuitpython-gps = "^3.11.0"
 adafruit-circuitpython-tsl2591 = "^1.4.6"
 adafruit-python-shell = "^1.8.1"
 adafruit-blinka = "^8.50.0"
-dash = {extras = ["testing"], version = "^2.18.2"}
-dash-bootstrap-components = "^1.6.0"
-dash-daq = "^0.5.0"
 watchdog = "^6.0.0"
-furl = "^2.1.3"
-hurry-filesize = "^0.9"
 uptime = "^3.0.1"
 numpy = "1.26.4"
-dash-player = "^1.1.0"
 opencv-python = "^4.10.0.84"
 piexif = "^1.1.3"
 requests = "^2.32.3"
 axiompy = "^0.2.1"
-waitress = "^3.0.2"
 backoff = "^2.2.1"
 email-validator = "^2.2.0"
 python-dateutil = "^2.9.0.post0"
@@ -88,8 +81,7 @@ markers = [
 source = ["weatherwatch"]
 omit = ["/usr/**",
 "weatherwatch/sensor.py",
-"weatherwatch/dashboard.py",
-"weatherwatch/timelapse.py",
+"weatherwatch/status.py",
 "weatherwatch/SampleLoader.py",
 # Hardware-dependent: require physical sensors/camera; tests are skipped via --ignore
 "weatherwatch/camera/Camera.py",

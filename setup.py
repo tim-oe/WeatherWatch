@@ -387,6 +387,34 @@ class SQLInitCommand(Command):
         """
         os.system("python3 weatherwatch/SampleLoader.py")
 
+
+class DBRebuildCommand(Command):
+    """drop the local weather database, rerun pyway migrations, and load sample data"""
+
+    user_options = []
+
+    def initialize_options(self):
+        """
+        noop
+        """
+
+    def finalize_options(self):
+        """
+        noop
+        """
+
+    def run(self):
+        """
+        rebuild the local database from pyway, then load sample data
+        """
+        reset = DBResetCommand(self.distribution)
+        reset.initialize_options()
+        reset.finalize_options()
+        reset.run()
+        print("loading sample data")
+        subprocess.run(["python3", "weatherwatch/SampleLoader.py"], check=True)
+
+
 class DockerMysqlUpCommand(Command):
     """launch mysql docker container"""
 
@@ -465,6 +493,7 @@ setup(
     cmdclass={"clean": CleanCommand, 
               "cover": CoverageCommand, 
               "dbInit": SQLInitCommand,
+              "dbRebuild": DBRebuildCommand,
               "dbReset": DBResetCommand,
               "format": FormatCommand, 
               "lint": LintCommand, 

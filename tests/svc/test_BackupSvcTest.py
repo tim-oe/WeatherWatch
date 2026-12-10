@@ -15,6 +15,7 @@ from conf.CameraConfig import CameraConfig
 from conf.BackupConfig import BackupConfig
 from conf.TimelapseConfig import TimelapseConfig
 from svc.BackupSvc import BackupSvc, mount_fstype
+from util.NasTarget import NasTarget
 
 class BackupSvcTest(unittest.TestCase):
 
@@ -34,16 +35,26 @@ class BackupSvcTest(unittest.TestCase):
         self.purge()
 
     def teardown_method(self, test_method):
-       self.purge()
+        self.purge()
+        self._clear_local()
+
+    def _clear_local(self):
+        for src, dest in ((Path("tests/data/img"), self.cc.folder), (Path("tests/data/vids"), self.tlc.folder)):
+            if not src.is_dir() or not dest.is_dir():
+                continue
+            for name in src.iterdir():
+                target = dest / name.name
+                if target.is_file():
+                    target.unlink()
         
     def purge(self):
-        for f in self.fbc.folder.iterdir():
-            if f.is_dir():
-                for f2 in f.iterdir():
-                    if f2.is_file():
-                        f2.unlink()
-            elif f.is_file():
-                f.unlink()
+        if not self.fbc.folder.exists():
+            return
+        for child in self.fbc.folder.iterdir():
+            if child.is_dir():
+                shutil.rmtree(child)
+            elif child.is_file():
+                child.unlink()
 
     def setup_files(self, offset: int):
         test_dir = Path("tests/data/img")
@@ -85,40 +96,25 @@ class BackupSvcTest(unittest.TestCase):
         self.setup_files(1)
                 
         self.svc.camera()
-        
-        found_img: bool = False
-        img_dir = Path(self.fbc.folder / self.cc.folder.name)       
-                
-        for f in img_dir.iterdir():
-            if(f.is_file):
-                found_img = True
-                break
-    
-        self.assertTrue(found_img)       
-        
-        self.assertEqual(0, len(glob.glob(str(self.cc.folder / '*'))))
-        
-        found_vid: bool = False
-        vid_dir = Path(self.fbc.folder / self.tlc.folder.name)       
-                
-        for f in vid_dir.iterdir():
-            if(f.is_file):
-                found_vid = True
-                break
-    
-        self.assertTrue(found_vid)               
-        
-        self.assertEqual(0, len(glob.glob(str(self.tlc.folder / '*'))))
 
+        still_dir = self.fbc.folder / "pix" / "2024"
+        self.assertTrue(still_dir.is_dir())
+        self.assertTrue(any(still_dir.glob("2024-10-20*.jpg")))
+        self.assertFalse((self.fbc.folder / "pix" / "current.jpg").exists())
+        self.assertEqual(0, len(glob.glob(str(self.cc.folder / "2024-*"))))
 
-    def test_file_no_purge(self):
+        vid_dir = self.fbc.folder / "vid" / "2024"
+        self.assertTrue((vid_dir / "2024-11-12.mp4").is_file())
+        self.assertFalse((self.tlc.folder / "2024-11-12.mp4").exists())
+
+    def test_failed_copy_keeps_local_files(self):
         self.setup_files(-1)
-                
-        self.svc.camera()
-                    
-        self.assertLess(0, len(glob.glob(str(self.cc.folder / '*'))))
-                
-        self.assertLess(0, len(glob.glob(str(self.tlc.folder / '*'))))
+
+        with patch.object(NasTarget, "send", return_value=False):
+            self.svc.camera()
+
+        self.assertGreater(len(glob.glob(str(self.cc.folder / "2024-*"))), 0)
+        self.assertTrue((self.tlc.folder / "2024-11-12.mp4").is_file())
 
 
 class BackupSvcGateTest(unittest.TestCase):
@@ -128,11 +124,31 @@ class BackupSvcGateTest(unittest.TestCase):
         self.folder = self.svc._backup_config.folder
         self.folder.mkdir(parents=True, exist_ok=True)
         self._require = self.svc._backup_config.require_mount
-        self.svc._dest_alerted = False
+        self._folder_value = self.svc._backup_config.__dict__["folder"]
+        self._pix_value = self.svc._camera_config.__dict__["folder"]
+        self._vid_value = self.svc._timelapse_config.__dict__["folder"]
+        NasTarget.inst = None
+        NasTarget.inited = False
+        NasTarget()._dest_alerted = False
 
     def tearDown(self):
         self.svc._backup_config.__dict__["require_mount"] = self._require
-        self.svc._dest_alerted = False
+        self.svc._backup_config.__dict__["folder"] = self._folder_value
+        self.svc._camera_config.__dict__["folder"] = self._pix_value
+        self.svc._timelapse_config.__dict__["folder"] = self._vid_value
+        NasTarget.inst = None
+        NasTarget.inited = False
+
+    def _temp_media(self):
+        root = Path(tempfile.mkdtemp(prefix="ww-backup-"))
+        self.addCleanup(shutil.rmtree, root, True)
+        pix = root / "pix"
+        vid = root / "vid"
+        pix.mkdir()
+        vid.mkdir()
+        self.svc._camera_config.__dict__["folder"] = str(pix)
+        self.svc._timelapse_config.__dict__["folder"] = str(vid)
+        return pix, vid
 
     def _mountinfo(self, text: str) -> str:
         handle, name = tempfile.mkstemp(prefix="ww-mountinfo-")
@@ -145,22 +161,23 @@ class BackupSvcGateTest(unittest.TestCase):
     def test_not_mounted_skips_archive(self):
         self.svc._backup_config.__dict__["require_mount"] = True
         mount = self._mountinfo("")
-        with patch.object(BackupSvc, "MOUNTINFO", mount), patch.object(self.svc._rsync, "archive") as archive, patch(
-            "svc.BackupSvc.Emailer"
+        with patch.object(NasTarget, "MOUNTINFO", mount), patch.object(NasTarget, "send") as send, patch(
+            "util.NasTarget.Emailer"
         ) as emailer:
             self.svc.camera()
             self.svc.camera()
-        archive.assert_not_called()
+        send.assert_not_called()
         emailer.return_value.send_alert.assert_called_once()
         self.assertIn("unmounted", emailer.return_value.send_alert.call_args.args[1])
+        self.assertFalse(NasTarget().status()["last_push"]["ok"])
 
     def test_wrong_fstype_skips_archive(self):
         self.svc._backup_config.__dict__["require_mount"] = True
         mount = self._mountinfo("1 0 8:1 / / rw - ext4 /dev/root rw\n")
-        with patch.object(BackupSvc, "MOUNTINFO", mount), patch.object(self.svc._rsync, "archive") as archive:
-            ready = self.svc._dest_ready(self.folder)
+        with patch.object(NasTarget, "MOUNTINFO", mount), patch.object(NasTarget, "send") as send:
+            ready = NasTarget().ensure_ready()
         self.assertFalse(ready)
-        archive.assert_not_called()
+        send.assert_not_called()
 
     def test_longest_mount_prefix_wins_without_resolving_path(self):
         mountinfo = "\n".join(
@@ -171,12 +188,13 @@ class BackupSvcGateTest(unittest.TestCase):
         )
         self.assertEqual("nfs", mount_fstype("/mnt/backup/weather", mountinfo))
         self.svc._backup_config.__dict__["require_mount"] = True
+        self.svc._backup_config.__dict__["folder"] = "/mnt/backup/weather"
         mount = self._mountinfo(mountinfo)
         ok = subprocess.CompletedProcess(args=["probe"], returncode=0)
-        with patch.object(BackupSvc, "MOUNTINFO", mount), patch.object(
+        with patch.object(NasTarget, "MOUNTINFO", mount), patch.object(
             Path, "resolve", side_effect=AssertionError("filesystem resolution used")
-        ), patch("svc.BackupSvc.subprocess.run", return_value=ok):
-            self.assertTrue(self.svc._dest_ready(Path("/mnt/backup/weather")))
+        ), patch("util.NasTarget.subprocess.run", return_value=ok):
+            self.assertTrue(NasTarget().ensure_ready())
 
     def test_probe_timeout_skips_archive(self):
         self.svc._backup_config.__dict__["require_mount"] = True
@@ -185,31 +203,35 @@ class BackupSvcGateTest(unittest.TestCase):
         def timed_out(*_args, **_kwargs):
             raise subprocess.TimeoutExpired(cmd="touch", timeout=10)
 
-        with patch.object(BackupSvc, "MOUNTINFO", mount), patch("svc.BackupSvc.subprocess.run", side_effect=timed_out):
-            self.assertFalse(self.svc._dest_ready(self.folder))
+        with patch.object(NasTarget, "MOUNTINFO", mount), patch("util.NasTarget.subprocess.run", side_effect=timed_out):
+            self.assertFalse(NasTarget().ensure_ready())
 
     def test_not_writable_skips_archive(self):
         self.svc._backup_config.__dict__["require_mount"] = True
         mount = self._mountinfo("1 0 0:1 / / rw - nfs server:/export rw\n")
         failed = subprocess.CompletedProcess(args=["touch"], returncode=1)
-        with patch.object(BackupSvc, "MOUNTINFO", mount), patch("svc.BackupSvc.subprocess.run", return_value=failed):
-            self.assertFalse(self.svc._dest_ready(self.folder))
+        with patch.object(NasTarget, "MOUNTINFO", mount), patch("util.NasTarget.subprocess.run", return_value=failed):
+            self.assertFalse(NasTarget().ensure_ready())
 
     def test_require_mount_false_bypasses_fstype(self):
         self.svc._backup_config.__dict__["require_mount"] = False
         mount = self._mountinfo("1 0 8:1 / / rw - ext4 /dev/root rw\n")
         ok = subprocess.CompletedProcess(args=["touch"], returncode=0)
-        with patch.object(BackupSvc, "MOUNTINFO", mount), patch("svc.BackupSvc.subprocess.run", return_value=ok), patch.object(
-            self.svc._rsync, "archive", return_value=True
-        ) as archive, patch.object(self.svc._rsync, "purge"):
+        pix, _vid = self._temp_media()
+        image = pix / "2024-10-20-06-43-02.jpg"
+        image.write_text("still", encoding="utf-8")
+        with patch.object(NasTarget, "MOUNTINFO", mount), patch("util.NasTarget.subprocess.run", return_value=ok), patch.object(
+            NasTarget, "send", return_value=True
+        ) as send:
             self.svc.camera()
-        archive.assert_called()
+        send.assert_called()
+        self.assertFalse(image.exists())
+        self.assertTrue(NasTarget().status()["last_push"]["ok"])
 
     def test_probe_creates_directory_in_timeout_protected_subprocess(self):
-        self.svc._backup_config.__dict__["require_mount"] = False
         ok = subprocess.CompletedProcess(args=["probe"], returncode=0)
-        with patch("svc.BackupSvc.subprocess.run", return_value=ok) as run:
-            self.assertTrue(self.svc._probe_writable(Path("/unreachable/backup")))
+        with patch("util.NasTarget.subprocess.run", return_value=ok) as run:
+            self.assertTrue(NasTarget()._probe_writable(Path("/unreachable/backup")))
         self.assertEqual(["mkdir", "-p", "/unreachable/backup"], run.call_args_list[0].args[0])
         self.assertEqual(["touch", "/unreachable/backup/.ww-backup-probe"], run.call_args_list[1].args[0])
         self.assertEqual(["unlink", "/unreachable/backup/.ww-backup-probe"], run.call_args_list[2].args[0])
@@ -217,10 +239,53 @@ class BackupSvcGateTest(unittest.TestCase):
     def test_archive_failure_skips_purge(self):
         self.svc._backup_config.__dict__["require_mount"] = False
         ok = subprocess.CompletedProcess(args=["touch"], returncode=0)
-        with patch("svc.BackupSvc.subprocess.run", return_value=ok), patch.object(
-            self.svc._rsync, "archive", return_value=False
-        ), patch.object(self.svc._rsync, "purge") as purge:
+        pix, _vid = self._temp_media()
+        image = pix / "2025-06-01-00-00-00.jpg"
+        image.write_text("still", encoding="utf-8")
+        with patch("util.NasTarget.subprocess.run", return_value=ok), patch.object(NasTarget, "send", return_value=False):
             self.svc.camera()
-        purge.assert_not_called()
+        self.assertTrue(image.is_file())
+        self.assertFalse(NasTarget().status()["last_push"]["ok"])
+
+    def test_partial_group_keeps_the_failed_year(self):
+        self.svc._backup_config.__dict__["require_mount"] = False
+        ok = subprocess.CompletedProcess(args=["touch"], returncode=0)
+        pix, _vid = self._temp_media()
+        older = pix / "2024-01-01-00-00-00.jpg"
+        newer = pix / "2025-01-01-00-00-00.jpg"
+        older.write_text("old", encoding="utf-8")
+        newer.write_text("new", encoding="utf-8")
+
+        def copied(*args, **kwargs):
+            relative = kwargs.get("relative", args[-1])
+            return str(relative).endswith("2024")
+
+        with patch("util.NasTarget.subprocess.run", return_value=ok), patch.object(NasTarget, "send", side_effect=copied):
+            self.svc.camera()
+        self.assertFalse(older.exists())
+        self.assertTrue(newer.is_file())
+
+    def test_undated_names_stay_local(self):
+        self.svc._backup_config.__dict__["require_mount"] = False
+        ok = subprocess.CompletedProcess(args=["touch"], returncode=0)
+        pix, _vid = self._temp_media()
+        dated = pix / "2024-05-01-00-00-00.jpg"
+        preview = pix / "current.jpg"
+        notes = pix / "notes.txt"
+        dated.write_text("still", encoding="utf-8")
+        preview.write_text("preview", encoding="utf-8")
+        notes.write_text("notes", encoding="utf-8")
+        sent = []
+
+        def record(*args, **kwargs):
+            sent.append(kwargs.get("relative", args[-1]))
+            return True
+
+        with patch("util.NasTarget.subprocess.run", return_value=ok), patch.object(NasTarget, "send", side_effect=record):
+            self.svc.camera()
+        self.assertEqual(sent, ["pix/2024"])
+        self.assertFalse(dated.exists())
+        self.assertTrue(preview.is_file())
+        self.assertTrue(notes.is_file())
 
 

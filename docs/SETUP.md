@@ -79,7 +79,7 @@
 - list dependencies
     - ```poetry show```
 - testing
-    - default (`poetry run pytest`) starts a throwaway MariaDB via Docker/testcontainers and runs unit + repository/dashboard tests against it. Hardware tests stay deselected.
+    - default (`poetry run pytest`) starts a throwaway MariaDB via Docker/testcontainers and runs unit and repository tests against it. Hardware tests stay deselected.
         - all:    ```poetry run pytest```
         - single: ```poetry run pytest -v -s <path/to/test/file.py>```
     - database-only filter (same container; does not use the host `weather` schema):
@@ -105,8 +105,12 @@
     - depends on coverage run for reports
     - set the following envars: SONAR_URL, WEATHER_SONAR_TOKEN 
 - UI
+    - the dashboard is [WeatherDash](https://github.com/tim-oe/WeatherDash), a separate Next.js app
+    - the read-only status API is its own unit, `weatherapi.service`, on port 8001; see [API](/docs/API.md)
+    - remove the old dashboard unit and install the API unit: ```sudo ./scripts/install-weatherapi.sh```
+    - that script writes `WW_API_TOKEN` in `/etc/environment` when it is empty; copy the printed value to tec-desktop as `STATION_API_TOKEN`
+    - rebuild the local dev database with pyway and load sample data ```python3 setup.py dbRebuild```
     - load sample data ```python3 setup.py dbInit```
-    - launch dash app: ```python3 weatherwatch/dashboard.py```
 
 ## reports
 all located in $PROJECT_ROOT/reports
